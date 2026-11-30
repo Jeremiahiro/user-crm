@@ -45,8 +45,7 @@ export const POST: APIRoute = async ({ request, locals }) => {
   const existingEmails = new Set((existing ?? []).map(p => (p.email as string).toLowerCase()))
   const officeEmails = await findOfficeEmails(rows.map(r => r.email))
 
-  for (let i = 0; i < rows.length; i++) {
-    const row = rows[i]
+  for (const [i, row] of rows.entries()) {
     const emailLower = row.email.toLowerCase()
 
     if (existingEmails.has(emailLower)) {

@@ -228,10 +228,16 @@ function pageUrl(param: string, p: number) {
                           <p class="font-body text-xs text-neutral-400 mt-0.5">{timeAgo(p.created_at)}</p>
                         </div>
                       </div>
-                      <button @click={`openModal('${p.id}')`}
-                        class="py-1 px-2.5 bg-neutral-100 border border-neutral-200 rounded-md font-body text-xs text-neutral-500 cursor-pointer">
-                        Archive
-                      </button>
+                      <div class="flex items-center gap-1.5">
+                        <a href={`/admin/praise/${p.id}/edit`}
+                          class="py-1 px-2.5 bg-white border border-neutral-200 rounded-md font-body text-xs text-brand-navy no-underline">
+                          Edit
+                        </a>
+                        <button @click={`openModal('${p.id}')`}
+                          class="py-1 px-2.5 bg-neutral-100 border border-neutral-200 rounded-md font-body text-xs text-neutral-500 cursor-pointer">
+                          Archive
+                        </button>
+                      </div>
                     </div>
                     <p class="font-body text-sm text-neutral-700 m-0 leading-[1.6] border-l-0.75 border-brand-gold pl-3">{p.message}</p>
                   </div>

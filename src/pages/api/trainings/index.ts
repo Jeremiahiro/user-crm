@@ -20,7 +20,7 @@ const CreateSchema = z.object({
   expected_document_type_id: z.string().uuid().optional().nullable(),
 })
 
-export const GET: APIRoute = async ({ locals, url }) => {
+export const GET: APIRoute = async ({ locals }) => {
   if (!locals.user) return json({ error: 'Unauthorised' }, 401)
 
   const admin = isAdmin(locals.user)

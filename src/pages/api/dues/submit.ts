@@ -105,11 +105,7 @@ export const POST: APIRoute = async ({ request, locals }) => {
     .eq('is_archived', false)
     .eq('status', 'active')
 
-  type PersonWithRoles = { id: string; person_roles: { roles: { name: string } | null }[] }
-  const adminIds = ((adminPeople ?? []) as PersonWithRoles[])
-    .filter(p => p.person_roles?.some(pr => pr.roles && ADMIN_ROLES.includes(pr.roles.name)))
-    .map(p => p.id)
-    .filter(id => id !== user.person_id)
+  const adminIds = collectAdminIds(adminPeople, user.person_id, ADMIN_ROLES)
 
   if (adminIds.length > 0) {
     const monthName = MONTH_NAMES[month - 1]
@@ -181,4 +177,30 @@ export const DELETE: APIRoute = async ({ request, locals }) => {
   return new Response(JSON.stringify({ ok: true }), {
     status: 200, headers: { 'Content-Type': 'application/json' },
   })
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null
+}
+
+/** Role embeds come back as one object or an array, depending on the relationship. */
+function roleNames(roles: unknown): string[] {
+  if (Array.isArray(roles)) return roles.flatMap(roleNames)
+  if (isRecord(roles) && typeof roles.name === 'string') return [roles.name]
+  return []
+}
+
+function collectAdminIds(rows: unknown, excludeId: string, adminRoles: readonly string[]): string[] {
+  if (!Array.isArray(rows)) return []
+  const ids: string[] = []
+  for (const row of rows) {
+    if (!isRecord(row) || typeof row.id !== 'string' || row.id === excludeId) continue
+    const memberships = Array.isArray(row.person_roles) ? row.person_roles : []
+    const isAdminPerson = memberships.some(membership => {
+      if (!isRecord(membership)) return false
+      return roleNames(membership.roles).some(name => adminRoles.includes(name))
+    })
+    if (isAdminPerson) ids.push(row.id)
+  }
+  return ids
 }

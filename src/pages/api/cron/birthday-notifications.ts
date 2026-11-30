@@ -16,29 +16,20 @@ export const POST: APIRoute = async ({ request }) => {
     const day   = now.getUTCDate()
 
     // ── 1. Find people whose birthday is today ────────────────────────────────
-    // date_of_birth is stored as a date (YYYY-MM-DD). We match on month + day
-    // using Postgres EXTRACT via a raw filter. Supabase supports this via .filter().
-    const { data: birthdayPeople, error: bErr } = await supabaseAdmin
+    // date_of_birth is stored as YYYY-MM-DD. Match month and day in JS so this
+    // does not need a Postgres function. Typical chapter size makes that fine.
+    type PersonRow = { id: string; full_name: string; first_name: string; date_of_birth?: string }
+
+    const { data: allPeople, error: bErr } = await supabaseAdmin
       .from('people')
-      .select('id, full_name, first_name')
-      .not('date_of_birth', 'is', null)
+      .select('id, full_name, first_name, date_of_birth, status')
       .eq('status', 'active')
-      .filter('date_of_birth', 'not.is', null)
+      .not('date_of_birth', 'is', null)
 
     if (bErr) {
       console.error('[birthday-notifications] people query error:', bErr)
       return new Response(JSON.stringify({ error: bErr.message }), { status: 500 })
     }
-
-    type PersonRow = { id: string; full_name: string; first_name: string; date_of_birth?: string }
-
-    // Filter in JS — extract month/day from the date_of_birth string (YYYY-MM-DD)
-    // Fetching all active people is fine given typical org sizes; avoids raw SQL
-    const { data: allPeople } = await supabaseAdmin
-      .from('people')
-      .select('id, full_name, first_name, date_of_birth, status')
-      .eq('status', 'active')
-      .not('date_of_birth', 'is', null)
 
     const todayBirthdays = ((allPeople ?? []) as (PersonRow & { date_of_birth: string; status: string })[])
       .filter(p => {

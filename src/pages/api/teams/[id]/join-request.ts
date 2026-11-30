@@ -1,6 +1,5 @@
 import type { APIRoute } from 'astro'
 import { supabaseAdmin } from '@/lib/supabase'
-import { isAdmin } from '@/lib/rbac'
 import { createNotification, notifyMultiple } from '@/lib/notify'
 import { writeAuditLog } from '@/lib/audit'
 
@@ -139,7 +138,8 @@ export const POST: APIRoute = async ({ params, request, locals }) => {
 }
 
 export const PUT: APIRoute = async ({ params, request, locals }) => {
-  if (!locals.user?.person_id) {
+  const actor = locals.user
+  if (!actor?.person_id) {
     return new Response(JSON.stringify({ error: 'Unauthorised' }), {
       status: 401, headers: { 'Content-Type': 'application/json' },
     })
@@ -154,7 +154,7 @@ export const PUT: APIRoute = async ({ params, request, locals }) => {
 
   // Only admins or team leads can approve/reject
   const adminRoles = ['Super Admin', 'Admin', 'Chapter Leadership']
-  const userIsAdmin = locals.user.roles?.some((r: string) => adminRoles.includes(r)) ?? false
+  const userIsAdmin = actor.roles?.some((r: string) => adminRoles.includes(r)) ?? false
 
   if (!userIsAdmin) {
     // Check if team lead
@@ -162,7 +162,7 @@ export const PUT: APIRoute = async ({ params, request, locals }) => {
       .from('person_teams')
       .select('id')
       .eq('team_id', teamId)
-      .eq('person_id', locals.user.person_id)
+      .eq('person_id', actor.person_id)
       .eq('is_team_lead', true)
       .maybeSingle()
 
@@ -217,7 +217,7 @@ export const PUT: APIRoute = async ({ params, request, locals }) => {
     .from('team_join_requests')
     .update({
       status: action === 'approve' ? 'approved' : 'rejected',
-      reviewed_by: locals.user.person_id,
+      reviewed_by: actor.person_id,
       reviewed_at: new Date().toISOString(),
     })
     .eq('id', requestId)
@@ -230,7 +230,7 @@ export const PUT: APIRoute = async ({ params, request, locals }) => {
   }
 
   const teamName = jr.teams?.name ?? 'the team'
-  const reviewerName = locals.user.name ?? 'An admin'
+  const reviewerName = actor.name ?? 'An admin'
 
   // Notify requester
   await createNotification({
@@ -245,7 +245,7 @@ export const PUT: APIRoute = async ({ params, request, locals }) => {
 
   // Notify Super Admin + Chapter Leadership of the decision
   const leadershipIds = await getLeadershipIds()
-  const leadershipToNotify = leadershipIds.filter(id => id !== locals.user.person_id)
+  const leadershipToNotify = leadershipIds.filter(id => id !== actor.person_id)
 
   if (leadershipToNotify.length > 0) {
     // Fetch requester name for the notification
@@ -268,7 +268,7 @@ export const PUT: APIRoute = async ({ params, request, locals }) => {
 
   // Audit log
   await writeAuditLog({
-    actorId: locals.user.person_id,
+    actorId: actor.person_id,
     action: 'update',
     targetTable: 'team_join_requests',
     targetId: requestId,

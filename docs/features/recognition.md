@@ -26,6 +26,7 @@ Formal annual awards given to members.
 |--------|------|-------------|
 | GET | `/api/awards` | List awards (filter: `person_id`, `year`) |
 | POST | `/api/awards` | Create award. `awarded_by` defaults to the acting admin. |
+| PUT | `/api/awards/:id` | Update recipient, type, year, and citation. Admin only. Does not send another notification. `awarded_by` is left unchanged. |
 | DELETE | `/api/awards/:id` | Delete award (hard delete — awards can be corrected) |
 
 ```json
@@ -42,8 +43,9 @@ POST /api/awards
 
 | Path | Description |
 |------|-------------|
-| `/admin/awards` | All awards with year filter, gold trophy display |
+| `/admin/awards` | All awards with year filter, gold trophy display. Admins can edit or delete a row. |
 | `/admin/awards/new?person_id=:id` | Give award (pre-fills member if person_id supplied) |
+| `/admin/awards/:id/edit` | Edit an existing award |
 
 Awards also appear on member profiles under a dedicated section (wired up in Phase 6 dashboards).
 
@@ -66,6 +68,7 @@ Informal recognition messages from admins. Displayed as a chronological feed.
 |--------|------|-------------|
 | GET | `/api/praise` | List praise (filter: `recipient_id`, `visibility`) |
 | POST | `/api/praise` | Give praise. `given_by` set from session. |
+| PUT | `/api/praise/:id` | Update recipient, message, and visibility. Admin only. Does not send another notification. `given_by` is left unchanged. |
 | DELETE | `/api/praise/:id` | Archive (soft delete) |
 
 ```json
@@ -81,8 +84,9 @@ POST /api/praise
 
 | Path | Description |
 |------|-------------|
-| `/admin/praise` | Praise feed — cards with gold left-border, visibility filter |
+| `/admin/praise` | Praise feed — cards with gold left-border, visibility filter. Admins can edit or archive a card. |
 | `/admin/praise/new?person_id=:id` | Give praise form |
+| `/admin/praise/:id/edit` | Edit an existing praise message |
 
 ---
 

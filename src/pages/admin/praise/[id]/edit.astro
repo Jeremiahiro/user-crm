@@ -1,0 +1,142 @@
+---
+import DashboardLayout from '@/layouts/DashboardLayout.astro'
+import Breadcrumb from '@/components/ui/Breadcrumb.astro'
+import MemberSearch from '@/components/ui/MemberSearch.astro'
+import { supabaseAdmin } from '@/lib/supabase'
+import { isAdmin } from '@/lib/rbac'
+import { displayName } from '@/lib/names'
+import type { PraiseVisibility } from '@/lib/recognition'
+
+if (!Astro.locals.user) return Astro.redirect('/login')
+if (!isAdmin(Astro.locals.user)) return Astro.redirect('/admin/praise')
+
+const { id } = Astro.params
+if (!id) return Astro.redirect('/admin/praise')
+
+type PraiseRecord = {
+  id: string
+  recipient_id: string | null
+  message: string
+  visibility: string
+  is_archived: boolean
+}
+
+const { data: row, error: loadError } = await supabaseAdmin
+  .from('praise')
+  .select('id, recipient_id, message, visibility, is_archived')
+  .eq('id', id)
+  .maybeSingle()
+
+if (loadError || !row) return Astro.redirect('/admin/praise')
+const praise = row as PraiseRecord
+if (praise.is_archived) return Astro.redirect('/admin/praise')
+
+const storedVisibility: PraiseVisibility = praise.visibility === 'admin_only' ? 'admin_only' : 'public'
+
+let errors: Record<string, string> = {}
+let globalError = ''
+let values: Record<string, string> = {
+  recipient_id: praise.recipient_id ?? '',
+  message: praise.message,
+  visibility: storedVisibility,
+}
+
+if (Astro.request.method === 'POST') {
+  const form = await Astro.request.formData()
+  values = Object.fromEntries(form.entries()) as Record<string, string>
+
+  const res = await fetch(`${Astro.url.origin}/api/praise/${id}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', Cookie: Astro.request.headers.get('cookie') ?? '' },
+    body: JSON.stringify({
+      recipient_id: values.recipient_id,
+      message: values.message ?? '',
+      visibility: values.visibility,
+    }),
+  })
+
+  if (res.ok) return Astro.redirect('/admin/praise')
+
+  const body = await res.json() as { error?: string; issues?: { fieldErrors?: Record<string, string[]> } }
+  globalError = body.error ?? 'Failed to update praise.'
+  errors = Object.fromEntries(
+    Object.entries(body.issues?.fieldErrors ?? {}).map(([k, v]) => [k, v[0] ?? ''])
+  )
+}
+
+let memberName = ''
+if (values.recipient_id) {
+  const { data: person } = await supabaseAdmin
+    .from('people')
+    .select('full_name, preferred_name, first_name')
+    .eq('id', values.recipient_id)
+    .maybeSingle()
+  if (person) {
+    memberName = displayName(person as { full_name: string; preferred_name: string | null; first_name: string | null })
+  }
+}
+
+const visibilityOptions: { value: PraiseVisibility; label: string }[] = [
+  { value: 'public', label: 'Public — visible in the praise feed' },
+  { value: 'admin_only', label: 'Admin only' },
+]
+---
+
+<DashboardLayout title="Edit Praise">
+  <div class="max-w-140">
+    <Breadcrumb crumbs={[
+      { label: 'Praise', href: '/admin/praise' },
+      { label: 'Edit Praise' },
+    ]} />
+    <h1 class="font-heading text-[22px] font-bold text-brand-navy mb-1">Edit Praise</h1>
+    <p class="font-body text-sm text-neutral-500 mb-6">Correct the recipient, message, or visibility.</p>
+
+    {globalError && (
+      <div class="bg-danger-50 border border-danger-200 rounded-md px-4 py-3 mb-5 font-body text-sm text-danger-700">
+        {globalError}
+      </div>
+    )}
+
+    <form method="POST" class="bg-white border border-neutral-200 rounded-lg p-5 sm:p-8 flex flex-col gap-5">
+      <MemberSearch
+        name="recipient_id"
+        label="Recipient"
+        required
+        value={values.recipient_id}
+        initialName={memberName}
+        error={errors.recipient_id}
+      />
+
+      <div class="flex flex-col gap-1">
+        <label class="font-body text-[13px] font-medium text-neutral-700">Message <span class="text-danger-600">*</span></label>
+        <textarea name="message" rows={5} required placeholder="What did they do that deserves recognition?"
+          class="px-3 py-2.5 border border-neutral-300 rounded-md font-body text-sm resize-y">{values.message ?? ''}</textarea>
+        {errors.message && <p class="font-body text-xs text-danger-600 m-0">{errors.message}</p>}
+      </div>
+
+      <div class="flex flex-col gap-1">
+        <label class="font-body text-[13px] font-medium text-neutral-700">Visibility</label>
+        <select name="visibility"
+          class="px-3 py-2.5 border border-neutral-300 rounded-md font-body text-sm bg-white">
+          {visibilityOptions.map(option => (
+            <option value={option.value} selected={values.visibility === option.value}>{option.label}</option>
+          ))}
+        </select>
+        {errors.visibility && <p class="font-body text-xs text-danger-600 m-0">{errors.visibility}</p>}
+      </div>
+
+      <p class="font-body text-[13px] text-neutral-500 m-0">
+        Saving updates this message. It does not send another notification.
+      </p>
+
+      <div class="flex flex-wrap gap-3 pt-1">
+        <button type="submit" class="px-5 py-2.5 bg-brand-navy text-white border-0 rounded-md font-body text-sm font-semibold cursor-pointer">
+          Save changes
+        </button>
+        <a href="/admin/praise" class="px-5 py-2.5 bg-neutral-100 text-neutral-700 rounded-md font-body text-sm font-medium no-underline">
+          Cancel
+        </a>
+      </div>
+    </form>
+  </div>
+</DashboardLayout>

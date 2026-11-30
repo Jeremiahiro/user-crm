@@ -3,7 +3,7 @@ import { supabaseAdmin } from '@/lib/supabase'
 import { classifyDbs } from '@/lib/compliance'
 import { DBS_PERSON_TYPES } from '@/lib/people'
 
-export const GET: APIRoute = async ({ locals, url }) => {
+export const GET: APIRoute = async ({ locals }) => {
   if (!locals.user) return new Response('Unauthorised', { status: 401 })
 
   const { data: settingsRows } = await supabaseAdmin

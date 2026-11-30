@@ -4,9 +4,10 @@ interface NotifyOptions {
   recipientId: string
   type: string
   title: string
-  body?: string
-  link?: string
-  data?: Record<string, unknown>
+  /** Optional fields also accept `undefined` so callers can pass `string | undefined` under exactOptionalPropertyTypes. */
+  body?: string | undefined
+  link?: string | undefined
+  data?: Record<string, unknown> | undefined
 }
 
 export async function createNotification(opts: NotifyOptions): Promise<void> {

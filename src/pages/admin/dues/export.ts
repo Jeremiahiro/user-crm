@@ -43,8 +43,7 @@ export const GET: APIRoute = async ({ locals, url }) => {
     subMap.get(s.person_id)!.set(s.month, s.status)
   }
 
-  const monthHeaders = MONTH_NAMES.map((m, i) => `${m}`)
-  const headers = ['Name', 'Email', ...monthHeaders, 'Paid Count', 'Pending Count']
+  const headers = ['Name', 'Email', ...MONTH_NAMES, 'Paid Count', 'Pending Count']
 
   const rows = members.map(m => {
     const paid = duesMap.get(m.id) ?? new Set<number>()

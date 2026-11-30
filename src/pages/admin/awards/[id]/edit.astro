@@ -1,0 +1,160 @@
+---
+import DashboardLayout from '@/layouts/DashboardLayout.astro'
+import Breadcrumb from '@/components/ui/Breadcrumb.astro'
+import MemberSearch from '@/components/ui/MemberSearch.astro'
+import { supabaseAdmin } from '@/lib/supabase'
+import { isAdmin } from '@/lib/rbac'
+import { displayName } from '@/lib/names'
+import { AWARD_TYPE_LABELS, type AwardType } from '@/lib/recognition'
+
+if (!Astro.locals.user) return Astro.redirect('/login')
+if (!isAdmin(Astro.locals.user)) return Astro.redirect('/admin/awards')
+
+const { id } = Astro.params
+if (!id) return Astro.redirect('/admin/awards')
+
+type AwardRecord = {
+  id: string
+  person_id: string | null
+  type: string
+  year: number
+  citation: string | null
+}
+
+const { data: row, error: loadError } = await supabaseAdmin
+  .from('awards')
+  .select('id, person_id, type, year, citation')
+  .eq('id', id)
+  .maybeSingle()
+
+if (loadError || !row) return Astro.redirect('/admin/awards')
+const award = row as AwardRecord
+
+const currentYear = new Date().getFullYear()
+const years = Array.from({ length: 10 }, (_, i) => currentYear - i)
+if (!years.includes(award.year)) years.push(award.year)
+years.sort((a, b) => b - a)
+
+const AWARD_TYPE_ENTRIES = Object.entries(AWARD_TYPE_LABELS) as [AwardType, string][]
+const listHref = `/admin/awards?year=${award.year}`
+
+let errors: Record<string, string> = {}
+let globalError = ''
+let values: Record<string, string> = {
+  person_id: award.person_id ?? '',
+  type: award.type,
+  year: String(award.year),
+  citation: award.citation ?? '',
+}
+
+if (Astro.request.method === 'POST') {
+  const form = await Astro.request.formData()
+  values = Object.fromEntries(form.entries()) as Record<string, string>
+  const year = parseInt(values.year ?? '', 10)
+
+  const res = await fetch(`${Astro.url.origin}/api/awards/${id}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', Cookie: Astro.request.headers.get('cookie') ?? '' },
+    body: JSON.stringify({
+      person_id: values.person_id,
+      type: values.type,
+      year,
+      citation: values.citation?.trim() ? values.citation.trim() : null,
+    }),
+  })
+
+  if (res.ok) {
+    const savedYear = Number.isInteger(year) ? year : award.year
+    return Astro.redirect(`/admin/awards?year=${savedYear}`)
+  }
+
+  const body = await res.json() as { error?: string; issues?: { fieldErrors?: Record<string, string[]> } }
+  globalError = body.error ?? 'Failed to update award.'
+  errors = Object.fromEntries(
+    Object.entries(body.issues?.fieldErrors ?? {}).map(([k, v]) => [k, v[0] ?? ''])
+  )
+}
+
+let memberName = ''
+if (values.person_id) {
+  const { data: person } = await supabaseAdmin
+    .from('people')
+    .select('full_name, preferred_name, first_name')
+    .eq('id', values.person_id)
+    .maybeSingle()
+  if (person) {
+    memberName = displayName(person as { full_name: string; preferred_name: string | null; first_name: string | null })
+  }
+}
+---
+
+<DashboardLayout title="Edit Award">
+  <div class="max-w-140">
+    <Breadcrumb crumbs={[
+      { label: 'Awards', href: '/admin/awards' },
+      { label: 'Edit Award' },
+    ]} />
+    <h1 class="font-heading text-[22px] font-bold text-brand-navy m-0 mb-6">Edit Award</h1>
+
+    {globalError && (
+      <div class="bg-danger-50 border border-danger-200 rounded-md px-4 py-3 mb-5 font-body text-sm text-danger-700">
+        {globalError}
+      </div>
+    )}
+
+    <form method="POST" class="bg-white border border-neutral-200 rounded-lg p-5 sm:p-8 flex flex-col gap-5">
+      <MemberSearch
+        name="person_id"
+        label="Recipient"
+        required
+        value={values.person_id}
+        initialName={memberName}
+        error={errors.person_id}
+      />
+
+      <div class="grid grid-cols-1 sm:grid-cols-[2fr_1fr] gap-4">
+        <div class="flex flex-col gap-1">
+          <label class="font-body text-[13px] font-medium text-neutral-700">Award type *</label>
+          <select name="type" required
+            class="px-3 py-2.5 border border-neutral-300 rounded-md font-body text-sm bg-white">
+            <option value="">Select type…</option>
+            {AWARD_TYPE_ENTRIES.map(entry => (
+              <option value={entry[0]} selected={values.type === entry[0]}>{entry[1]}</option>
+            ))}
+          </select>
+          {errors.type && <p class="font-body text-xs text-danger-600 m-0">{errors.type}</p>}
+        </div>
+        <div class="flex flex-col gap-1">
+          <label class="font-body text-[13px] font-medium text-neutral-700">Year *</label>
+          <select name="year" required
+            class="px-3 py-2.5 border border-neutral-300 rounded-md font-body text-sm bg-white">
+            {years.map(y => (
+              <option value={String(y)} selected={values.year === String(y)}>{y}</option>
+            ))}
+          </select>
+          {errors.year && <p class="font-body text-xs text-danger-600 m-0">{errors.year}</p>}
+        </div>
+      </div>
+
+      <div class="flex flex-col gap-1">
+        <label class="font-body text-[13px] font-medium text-neutral-700">Citation (optional)</label>
+        <textarea name="citation" rows={3} placeholder="A brief description of why this award is being given…"
+          class="px-3 py-2.5 border border-neutral-300 rounded-md font-body text-sm resize-y">{values.citation ?? ''}</textarea>
+        {errors.citation && <p class="font-body text-xs text-danger-600 m-0">{errors.citation}</p>}
+      </div>
+
+      <p class="font-body text-[13px] text-neutral-500 m-0">
+        Saving updates this award. It does not send another notification.
+      </p>
+
+      <div class="flex flex-wrap gap-3 pt-1">
+        <button type="submit" class="px-5 py-2.5 bg-brand-navy text-white border-none rounded-md font-body text-sm font-semibold cursor-pointer">
+          Save changes
+        </button>
+        <a href={listHref} class="px-5 py-2.5 bg-neutral-100 text-neutral-700 rounded-md font-body text-sm font-medium no-underline">
+          Cancel
+        </a>
+      </div>
+    </form>
+  </div>
+</DashboardLayout>

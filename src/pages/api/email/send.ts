@@ -44,18 +44,30 @@ export const POST: APIRoute = async ({ request, locals }) => {
   let failures: { to: string; error?: string }[] = []
   let successes: { to: string; messageId?: string }[] = []
 
-  if (recipients.length === 1) {
-    const result = await sendEmail({ to: recipients[0], subject, html })
+  const onlyRecipient = recipients[0]
+  if (recipients.length === 1 && onlyRecipient) {
+    const result = await sendEmail({ to: onlyRecipient, subject, html })
     if (result.success) {
-      successes = [{ to: recipients[0], messageId: result.messageId }]
+      const sent: { to: string; messageId?: string } = { to: onlyRecipient }
+      if (result.messageId) sent.messageId = result.messageId
+      successes = [sent]
     } else {
-      failures = [{ to: recipients[0], error: result.error }]
+      const failed: { to: string; error?: string } = { to: onlyRecipient }
+      if (result.error) failed.error = result.error
+      failures = [failed]
     }
   } else {
     const results = await sendEmailBulk(recipients.map(addr => ({ to: addr, subject, html })))
     for (const r of results) {
-      if (r.success) successes.push({ to: r.to, messageId: (r as any).messageId })
-      else failures.push({ to: r.to, error: r.error })
+      if (r.success) {
+        const sent: { to: string; messageId?: string } = { to: r.to }
+        if (r.messageId) sent.messageId = r.messageId
+        successes.push(sent)
+      } else {
+        const failed: { to: string; error?: string } = { to: r.to }
+        if (r.error) failed.error = r.error
+        failures.push(failed)
+      }
     }
   }
 

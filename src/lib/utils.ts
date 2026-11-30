@@ -140,6 +140,6 @@ export function truncate(s: string, maxLength: number): string {
  * e.g. "Community Mentoring Programme (CMP)" → "CMP", "Health & Wellness" → "Health & Wellness"
  */
 export function shortTeamName(name: string): string {
-  const code = name.match(/\(([A-Z0-9&]{2,8})\)\s*$/)
-  return code ? code[1] : name
+  const code = name.match(/\(([A-Z0-9&]{2,8})\)\s*$/)?.[1]
+  return code ?? name
 }
