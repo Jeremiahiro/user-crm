@@ -1,11 +1,11 @@
 ---
 import DashboardLayout from '@/layouts/DashboardLayout.astro'
 import { supabaseAdmin } from '@/lib/supabase'
+import { isSuperAdmin } from '@/lib/rbac'
 
 if (!Astro.locals.user) return Astro.redirect('/login')
 
-const isSuperAdmin = Astro.locals.user.roles?.includes('Super Admin') ?? false
-if (!isSuperAdmin) return Astro.redirect('/dashboard')
+if (!isSuperAdmin(Astro.locals.user)) return Astro.redirect('/dashboard')
 
 type SettingRow = {
   key: string

@@ -3,14 +3,8 @@ import { supabaseAdmin } from '@/lib/supabase'
 import { writeAuditLog } from '@/lib/audit'
 import { dbErrorMessage } from '@/lib/http'
 import { isAdmin, getTeamMemberIds } from '@/lib/rbac'
-import { UpdateMemberSchema } from '@/lib/people'
+import { pickSelfUpdateFields, UpdateMemberSchema } from '@/lib/people'
 import { findOfficeEmails, OFFICE_EMAIL_IN_USE } from '@/lib/offices'
-
-// Fields a member may edit on their own profile (no sensitive admin-only fields)
-const SelfUpdateFields = new Set([
-  'first_name', 'middle_name', 'last_name', 'preferred_name',
-  'phone', 'email_secondary', 'address', 'gender',
-])
 
 export const GET: APIRoute = async ({ params, locals }) => {
   if (!locals.user) {
@@ -102,12 +96,10 @@ export const PUT: APIRoute = async ({ params, request, locals }) => {
     )
   }
 
-  // Non-admins editing their own profile: strip sensitive admin-only fields
+  // Non-admins editing their own profile: strip fields the member must not change
   let updateData: typeof parsed.data = parsed.data
   if (!admin && ownRecord) {
-    updateData = Object.fromEntries(
-      Object.entries(parsed.data).filter(([key]) => SelfUpdateFields.has(key))
-    ) as typeof parsed.data
+    updateData = pickSelfUpdateFields(parsed.data) as typeof parsed.data
   }
 
   if (updateData.email && (await findOfficeEmails([updateData.email])).size > 0) {

@@ -1,15 +1,11 @@
 import type { APIRoute } from 'astro'
-import { z } from 'zod'
 import { supabaseAdmin } from '@/lib/supabase'
 import { isAdmin } from '@/lib/rbac'
 import { isChapterMember } from '@/lib/people'
 import { dbErrorMessage } from '@/lib/http'
 import { notifyMultiple } from '@/lib/notify'
-
-const Schema = z.object({
-  year: z.coerce.number().int().min(2000).max(2100),
-  month: z.coerce.number().int().min(1).max(12),
-})
+import { writeAuditLog } from '@/lib/audit'
+import { DuesMonthSchema, duesMonthName, duesWithdrawDecision } from '@/lib/dues'
 
 // POST — member submits a dues payment claim
 export const POST: APIRoute = async ({ request, locals }) => {
@@ -43,7 +39,7 @@ export const POST: APIRoute = async ({ request, locals }) => {
     })
   }
 
-  const parsed = Schema.safeParse(body)
+  const parsed = DuesMonthSchema.safeParse(body)
   if (!parsed.success) {
     return new Response(JSON.stringify({ error: 'Validation failed', issues: parsed.error.flatten() }), {
       status: 422, headers: { 'Content-Type': 'application/json' },
@@ -78,6 +74,7 @@ export const POST: APIRoute = async ({ request, locals }) => {
       submitted_at: new Date().toISOString(),
       reviewed_by: null,
       reviewed_at: null,
+      rejection_reason: null,
     }, { onConflict: 'person_id,year,month' })
     .select()
     .single()
@@ -91,7 +88,6 @@ export const POST: APIRoute = async ({ request, locals }) => {
 
   // Notify all admins
   const ADMIN_ROLES = ['Super Admin', 'Admin', 'Chapter Leadership']
-  const MONTH_NAMES = ['January','February','March','April','May','June','July','August','September','October','November','December']
 
   const { data: memberData } = await supabaseAdmin
     .from('people')
@@ -112,7 +108,7 @@ export const POST: APIRoute = async ({ request, locals }) => {
     .filter(id => id !== user.person_id)
 
   if (adminIds.length > 0) {
-    const monthName = MONTH_NAMES[month - 1]
+    const monthName = duesMonthName(month)
     const memberName = (memberData as { full_name: string } | null)?.full_name ?? 'A member'
     await notifyMultiple(adminIds, {
       type: 'dues_submitted',
@@ -143,7 +139,7 @@ export const DELETE: APIRoute = async ({ request, locals }) => {
     })
   }
 
-  const parsed = Schema.safeParse(body)
+  const parsed = DuesMonthSchema.safeParse(body)
   if (!parsed.success) {
     return new Response(JSON.stringify({ error: 'Validation failed' }), {
       status: 422, headers: { 'Content-Type': 'application/json' },
@@ -163,13 +159,47 @@ export const DELETE: APIRoute = async ({ request, locals }) => {
     })
   }
 
-  const { error } = await supabaseAdmin
+  const { data: existing, error: fetchError } = await supabaseAdmin
     .from('dues_submissions')
-    .delete()
+    .select('id, person_id, year, month, status')
     .eq('person_id', user.person_id)
     .eq('year', year)
     .eq('month', month)
-    .eq('status', 'pending') // only retract pending ones
+    .maybeSingle()
+
+  if (fetchError) {
+    console.error('[DELETE /api/dues/submit]', fetchError)
+    return new Response(JSON.stringify({ error: 'Failed to retract.' }), {
+      status: 500, headers: { 'Content-Type': 'application/json' },
+    })
+  }
+
+  if (!existing) {
+    return new Response(JSON.stringify({ error: 'Submission not found.' }), {
+      status: 404, headers: { 'Content-Type': 'application/json' },
+    })
+  }
+
+  type Submission = { id: string; person_id: string; year: number; month: number; status: string }
+  const row = existing as Submission
+  const decision = duesWithdrawDecision({
+    actorPersonId: user.person_id,
+    ownerPersonId: row.person_id,
+    status: row.status,
+  })
+  if (!decision.ok) {
+    return new Response(JSON.stringify({ error: decision.error }), {
+      status: decision.status, headers: { 'Content-Type': 'application/json' },
+    })
+  }
+
+  const { data: deleted, error } = await supabaseAdmin
+    .from('dues_submissions')
+    .delete()
+    .eq('id', row.id)
+    .eq('person_id', user.person_id)
+    .eq('status', 'pending')
+    .select('id')
 
   if (error) {
     console.error('[DELETE /api/dues/submit]', error)
@@ -177,6 +207,26 @@ export const DELETE: APIRoute = async ({ request, locals }) => {
       status: 500, headers: { 'Content-Type': 'application/json' },
     })
   }
+
+  if (!deleted || deleted.length === 0) {
+    return new Response(JSON.stringify({ error: 'Only a pending submission can be withdrawn.' }), {
+      status: 409, headers: { 'Content-Type': 'application/json' },
+    })
+  }
+
+  await writeAuditLog({
+    actorId: user.person_id,
+    action: 'delete',
+    targetTable: 'dues_submissions',
+    targetId: row.id,
+    beforeValue: {
+      person_id: row.person_id,
+      year: row.year,
+      month: row.month,
+      status: row.status,
+    },
+    afterValue: { status: 'withdrawn' },
+  })
 
   return new Response(JSON.stringify({ ok: true }), {
     status: 200, headers: { 'Content-Type': 'application/json' },

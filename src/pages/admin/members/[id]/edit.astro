@@ -2,7 +2,7 @@
 import DashboardLayout from '@/layouts/DashboardLayout.astro'
 import Breadcrumb from '@/components/ui/Breadcrumb.astro'
 import Input from '@/components/ui/Input.astro'
-import { PERSON_STATUS_OPTIONS, PERSON_TYPES } from '@/lib/people'
+import { PERSON_STATUS_OPTIONS, PERSON_TYPES, pickSelfUpdateFields } from '@/lib/people'
 import { snakeToTitle } from '@/lib/utils'
 import { supabaseAdmin } from '@/lib/supabase'
 import { isAdmin } from '@/lib/rbac'
@@ -11,6 +11,7 @@ import { createHash } from 'node:crypto'
 if (!Astro.locals.user) return Astro.redirect('/login')
 
 const admin = isAdmin(Astro.locals.user)
+const lockedNote = 'Contact an admin to change this.'
 
 const { id } = Astro.params
 const { data: member } = await supabaseAdmin.from('people').select('*').eq('id', id ?? '').single()
@@ -143,25 +144,37 @@ if (Astro.request.method === 'POST') {
   const person_types = form.getAll('person_types') as string[]
   values = { ...Object.fromEntries(form.entries()) as Record<string, string>, person_types }
 
+  // Disabled fields are omitted from the form. Keep the stored values on screen.
+  if (!admin) {
+    values.email = member.email as string
+    values.date_of_birth = (member.date_of_birth as string | null) ?? ''
+    values.person_types = (member.person_types as string[]) ?? ['member']
+    values.status = member.status as string
+    values.date_joined = (member.date_joined as string | null) ?? ''
+    values.notes = (member.notes as string | null) ?? ''
+  }
+
+  const payload = {
+    first_name: values.first_name,
+    middle_name: (values.middle_name as string) || null,
+    last_name: values.last_name,
+    preferred_name: (values.preferred_name as string) || null,
+    email: values.email,
+    email_secondary: (values.email_secondary as string) || null,
+    phone: (values.phone as string) || null,
+    date_of_birth: (values.date_of_birth as string) || null,
+    gender: (values.gender as string) || null,
+    address: (values.address as string) || null,
+    person_types: values.person_types,
+    status: values.status,
+    date_joined: (values.date_joined as string) || null,
+    notes: (values.notes as string) || null,
+  }
+
   const res = await fetch(`${Astro.url.origin}/api/members/${id}`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json', Cookie: Astro.request.headers.get('cookie') ?? '' },
-    body: JSON.stringify({
-      first_name: values.first_name,
-      middle_name: (values.middle_name as string) || null,
-      last_name: values.last_name,
-      preferred_name: (values.preferred_name as string) || null,
-      email: values.email,
-      email_secondary: (values.email_secondary as string) || null,
-      phone: (values.phone as string) || null,
-      date_of_birth: (values.date_of_birth as string) || null,
-      gender: (values.gender as string) || null,
-      address: (values.address as string) || null,
-      person_types,
-      status: values.status,
-      date_joined: (values.date_joined as string) || null,
-      notes: (values.notes as string) || null,
-    }),
+    body: JSON.stringify(admin ? payload : pickSelfUpdateFields(payload)),
   })
 
   if (res.ok) {
@@ -206,16 +219,25 @@ if (Astro.request.method === 'POST') {
           </div>
           <div class="flex-1">
             <p class="font-body text-sm font-semibold text-neutral-800 m-0 mb-0.75">Profile photo</p>
-            <p class="font-body text-xs text-neutral-400 m-0 mb-2.5">JPEG, PNG or WebP · max 5 MB</p>
-            <div class="flex items-center gap-2.5 flex-wrap">
-              <label class="px-3.5 py-1.5 bg-brand-navy text-white rounded-md font-body text-[13px] font-medium cursor-pointer">
-                <input id="photo-input" type="file" accept="image/jpeg,image/png,image/webp" class="hidden" />
-                Choose photo
-              </label>
-              <span id="photo-filename" class="font-body text-xs text-neutral-500">No file selected</span>
-              <button id="photo-upload-btn" type="button" style="display:none;" class="px-3.5 py-1.5 bg-brand-gold text-brand-navy border-none rounded-md font-body text-[13px] font-semibold cursor-pointer">Upload</button>
-            </div>
-            <p id="photo-status" class="font-body text-xs mt-1.5" style="display: none;"></p>
+            {admin ? (
+              <>
+                <p class="font-body text-xs text-neutral-400 m-0 mb-2.5">JPEG, PNG or WebP · max 5 MB</p>
+                <div class="flex items-center gap-2.5 flex-wrap">
+                  <label class="px-3.5 py-1.5 bg-brand-navy text-white rounded-md font-body text-[13px] font-medium cursor-pointer">
+                    <input id="photo-input" type="file" accept="image/jpeg,image/png,image/webp" class="hidden" />
+                    Choose photo
+                  </label>
+                  <span id="photo-filename" class="font-body text-xs text-neutral-500">No file selected</span>
+                  <button id="photo-upload-btn" type="button" style="display:none;" class="px-3.5 py-1.5 bg-brand-gold text-brand-navy border-none rounded-md font-body text-[13px] font-semibold cursor-pointer">Upload</button>
+                </div>
+                <p id="photo-status" class="font-body text-xs mt-1.5" style="display: none;"></p>
+              </>
+            ) : (
+              <>
+                <button type="button" disabled class="px-3.5 py-1.5 bg-neutral-200 text-neutral-500 border-none rounded-md font-body text-[13px] font-semibold cursor-not-allowed">Upload</button>
+                <p class="font-body text-xs text-neutral-500 m-0 mt-1.5">{lockedNote}</p>
+              </>
+            )}
           </div>
         </div>
 
@@ -229,10 +251,10 @@ if (Astro.request.method === 'POST') {
               <Input label="Last name *" name="last_name" value={values.last_name as string} error={errors.last_name} required />
               <Input label="Middle name" name="middle_name" value={values.middle_name as string} placeholder="Optional" />
               <Input label="Preferred name" name="preferred_name" value={values.preferred_name as string} placeholder="Name you go by" />
-              <Input label="Email *" name="email" type="email" value={values.email as string} error={errors.email} required />
+              <Input label={admin ? 'Email *' : 'Email'} name="email" type="email" value={values.email as string} error={errors.email} required={admin} disabled={!admin} helperText={admin ? undefined : lockedNote} />
               <Input label="Secondary email" name="email_secondary" type="email" value={values.email_secondary as string} placeholder="Optional" />
               <Input label="Phone" name="phone" type="tel" value={values.phone as string} />
-              <Input label="Date of birth" name="date_of_birth" type="date" value={values.date_of_birth as string} />
+              <Input label="Date of birth" name="date_of_birth" type="date" value={values.date_of_birth as string} disabled={!admin} helperText={admin ? undefined : lockedNote} />
               <div class="flex flex-col gap-1">
                 <label class="font-body text-[13px] font-medium text-neutral-700">Gender</label>
                 <select name="gender" class="px-3 py-2.5 border border-neutral-300 rounded-md font-body text-sm text-neutral-800 bg-white">
@@ -251,6 +273,8 @@ if (Astro.request.method === 'POST') {
 
           <section>
             <h2 class="font-heading text-xs font-semibold text-neutral-400 uppercase tracking-[0.08em] m-0 mb-4 pb-2 border-b border-neutral-100">Organisation</h2>
+            {!admin && <p class="font-body text-xs text-neutral-500 -mt-2 mb-3">{lockedNote}</p>}
+            <fieldset disabled={!admin} class="border-0 p-0 m-0 min-w-0 disabled:opacity-80">
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-4">
               <div class="flex flex-col gap-1">
                 <label class="font-body text-[13px] font-medium text-neutral-700">Status</label>
@@ -264,7 +288,7 @@ if (Astro.request.method === 'POST') {
               <span class="font-body text-[13px] font-medium text-neutral-700">Person types *</span>
               <div class="flex flex-wrap gap-2">
                 {PERSON_TYPES.map(type => (
-                  <label class="flex items-center gap-1.5 px-3 py-1.5 border border-neutral-300 rounded-full cursor-pointer font-body text-[13px] text-neutral-700">
+                  <label class:list={['flex items-center gap-1.5 px-3 py-1.5 border border-neutral-300 rounded-full font-body text-[13px] text-neutral-700', admin ? 'cursor-pointer' : 'cursor-not-allowed']}>
                     <input type="checkbox" name="person_types" value={type}
                       checked={(values.person_types as string[])?.includes(type)} />
                     {snakeToTitle(type)}
@@ -272,12 +296,14 @@ if (Astro.request.method === 'POST') {
                 ))}
               </div>
             </div>
+            </fieldset>
           </section>
 
           <section>
             <h2 class="font-heading text-xs font-semibold text-neutral-400 uppercase tracking-[0.08em] m-0 mb-3 pb-2 border-b border-neutral-100">Notes</h2>
-            <textarea name="notes" rows={4}
-              class="w-full px-3 py-2.5 border border-neutral-300 rounded-md font-body text-sm text-neutral-800 resize-y box-border">{values.notes as string}</textarea>
+            {!admin && <p class="font-body text-xs text-neutral-500 -mt-1 mb-3">{lockedNote}</p>}
+            <textarea name="notes" rows={4} disabled={!admin}
+              class="w-full px-3 py-2.5 border border-neutral-300 rounded-md font-body text-sm text-neutral-800 resize-y box-border disabled:bg-neutral-100 disabled:cursor-not-allowed disabled:opacity-70">{values.notes as string}</textarea>
           </section>
 
           <!-- Inline save at bottom too -->

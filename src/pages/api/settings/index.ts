@@ -8,6 +8,7 @@ import type { APIRoute } from 'astro'
 import { z } from 'zod'
 import { supabaseAdmin } from '@/lib/supabase'
 import { writeAuditLog } from '@/lib/audit'
+import { isSuperAdmin } from '@/lib/rbac'
 
 function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), {
@@ -41,9 +42,8 @@ export const GET: APIRoute = async ({ locals }) => {
 export const POST: APIRoute = async ({ request, locals }) => {
   if (!locals.user) return json({ error: 'Unauthorised' }, 401)
 
-  // Super Admin only
-  const isSuperAdmin = locals.user.roles?.includes('Super Admin') ?? false
-  if (!isSuperAdmin) return json({ error: 'Forbidden — Super Admin only' }, 403)
+  // Super Admin only — same check as the settings page
+  if (!isSuperAdmin(locals.user)) return json({ error: 'Forbidden — Super Admin only' }, 403)
 
   let body: unknown
   try { body = await request.json() } catch {

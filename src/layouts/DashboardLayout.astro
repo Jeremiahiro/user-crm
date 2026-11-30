@@ -1,7 +1,7 @@
 ---
 import "../styles/global.css";
 import { supabaseAdmin } from "@/lib/supabase";
-import { isAdmin as checkIsAdmin, isMentor as checkIsMentor } from "@/lib/rbac";
+import { canSeeNavHref, isAdmin as checkIsAdmin, isMentor as checkIsMentor } from "@/lib/rbac";
 import { displayName } from "@/lib/names";
 import { isChapterMember } from "@/lib/people";
 import type { SessionUser } from "../types/domain";
@@ -119,7 +119,7 @@ const navItems = {
   settings: { label: "Settings", href: "/admin/settings", icon: "settings" },
 };
 
-const navSections: NavSection[] = isAdmin
+const roleSections: NavSection[] = isAdmin
   ? [
       { label: "Overview", items: [navItems.dashboard] },
       {
@@ -183,9 +183,19 @@ const navSections: NavSection[] = isAdmin
       ];
 
 if (chapterMember && !isAdmin) {
-  const overview = navSections.find((section) => section.label === "Overview");
+  const overview = roleSections.find((section) => section.label === "Overview");
   overview?.items.push({ label: "My Dues", href: "/dues", icon: "receipt" });
 }
+
+// Same gates as the pages: committees and trainings redirect non-admins,
+// settings redirects anyone below Super Admin. One list feeds the desktop
+// sidebar and the mobile off-canvas nav.
+const navSections = roleSections
+  .map((section) => ({
+    ...section,
+    items: section.items.filter((item) => canSeeNavHref(item.href, user)),
+  }))
+  .filter((section) => section.items.length > 0);
 
 function isActive(href: string): boolean {
   if (activeHref) return href === activeHref;
