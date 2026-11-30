@@ -153,8 +153,20 @@ export const POST: APIRoute = async ({ request, locals, url }) => {
     const { data: leads } = await supabaseAdmin.from('person_teams').select('person_id').in('team_id', teamIds).eq('is_team_lead', true).neq('person_id', personId)
     for (const r of (leads ?? []) as { person_id: string }[]) leadIds.add(r.person_id)
   }
-  const { data: adminUsers } = await supabaseAdmin.from('user_roles').select('person_id, roles!inner(name)').in('roles.name' as any, ['Super Admin', 'Admin', 'Chapter Leadership'])
-  for (const r of (adminUsers ?? []) as { person_id: string }[]) leadIds.add(r.person_id)
+  const { data: adminRoles } = await supabaseAdmin
+    .from('roles')
+    .select('id')
+    .in('name', ['Super Admin', 'Admin', 'Chapter Leadership'])
+  const adminRoleIds = (adminRoles ?? []).flatMap(role => typeof role.id === 'string' ? [role.id] : [])
+  if (adminRoleIds.length > 0) {
+    const { data: adminUsers } = await supabaseAdmin
+      .from('user_roles')
+      .select('person_id')
+      .in('role_id', adminRoleIds)
+    for (const row of adminUsers ?? []) {
+      if (typeof row.person_id === 'string') leadIds.add(row.person_id)
+    }
+  }
   leadIds.delete(personId)
 
   const memberName = (doc as any).person?.full_name ?? 'A member'

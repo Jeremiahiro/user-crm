@@ -51,7 +51,7 @@ export const POST: APIRoute = async ({ params, request, locals }) => {
   })
 }
 
-export const DELETE: APIRoute = async ({ params, url, locals }) => {
+export const DELETE: APIRoute = async ({ url, locals }) => {
   if (!locals.user || !isAdmin(locals.user)) return requireAdmin(locals.user)!
 
   const tenureId = url.searchParams.get('tenure_id')

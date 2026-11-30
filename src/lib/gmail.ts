@@ -74,6 +74,20 @@ export interface SendEmailResult {
   error?: string
 }
 
+type BulkSendResult = {
+  to: string
+  success: boolean
+  messageId?: string
+  error?: string
+}
+
+function bulkResult(to: string, result: SendEmailResult): BulkSendResult {
+  const item: BulkSendResult = { to, success: result.success }
+  if (result.messageId) item.messageId = result.messageId
+  if (result.error) item.error = result.error
+  return item
+}
+
 // ─── Dev intercept ────────────────────────────────────────────────────────────
 
 /**
@@ -99,14 +113,14 @@ function applyDevIntercept(options: SendEmailOptions): SendEmailOptions {
     `</div>`,
   ].join('')
 
-  return {
-    ...options,
+  const redirected: SendEmailOptions = {
     to: interceptTo,
-    cc: undefined,
     subject: `[DEV] ${options.subject}`,
     html: devBanner + options.html,
     text: `[DEV INTERCEPT — intended for: ${originalTo}]\n\n${options.text ?? ''}`,
   }
+  if (options.replyTo) redirected.replyTo = options.replyTo
+  return redirected
 }
 
 // ─── Send ─────────────────────────────────────────────────────────────────────
@@ -185,7 +199,7 @@ export async function sendEmail(options: SendEmailOptions): Promise<SendEmailRes
  */
 export async function sendEmailBulk(
   recipients: { to: string; subject: string; html: string; text?: string }[],
-): Promise<{ to: string; success: boolean; error?: string }[]> {
+): Promise<BulkSendResult[]> {
   if (!recipients.length) return []
 
   const intercept = import.meta.env.DEV_EMAIL_INTERCEPT === 'true'
@@ -210,8 +224,7 @@ export async function sendEmailBulk(
       html: digestHtml,
     })
 
-    // Return synthetic success for every intended recipient
-    return recipients.map(r => ({ to: r.to, success: result.success, error: result.error }))
+    return recipients.map(r => bulkResult(r.to, result))
   }
 
   const results = await Promise.allSettled(
@@ -221,7 +234,7 @@ export async function sendEmailBulk(
     }),
   )
   return results.map((r, i) => {
-    if (r.status === 'fulfilled') return r.value
+    if (r.status === 'fulfilled') return bulkResult(r.value.to, r.value)
     return { to: recipients[i]?.to ?? '', success: false, error: String(r.reason) }
   })
 }

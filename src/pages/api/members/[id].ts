@@ -147,7 +147,7 @@ export const PUT: APIRoute = async ({ params, request, locals }) => {
   })
 }
 
-export const DELETE: APIRoute = async ({ params, request, locals, url }) => {
+export const DELETE: APIRoute = async ({ params, locals, url }) => {
   if (!locals.user) {
     return new Response(JSON.stringify({ error: 'Unauthorised' }), {
       status: 401, headers: { 'Content-Type': 'application/json' },

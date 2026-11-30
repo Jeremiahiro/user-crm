@@ -6,7 +6,7 @@
 import type { APIRoute } from 'astro'
 import { z } from 'zod'
 import { supabaseAdmin } from '@/lib/supabase'
-import { isAdmin, getTeamLeadIds } from '@/lib/rbac'
+import { isAdmin } from '@/lib/rbac'
 
 function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })

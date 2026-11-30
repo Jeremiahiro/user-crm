@@ -5,26 +5,7 @@ import { writeAuditLog } from '@/lib/audit'
 import { sendEmail } from '@/lib/gmail'
 import { createNotification, notifyMultiple } from '@/lib/notify'
 import { isAdmin } from '@/lib/rbac'
-
-const AWARD_TYPE_LABELS: Record<string, string> = {
-  member_of_the_year:    'Member of the Year',
-  volunteer_of_the_year: 'Volunteer of the Year',
-  mentor_of_the_year:    'Mentor of the Year',
-  rising_star:           'Rising Star',
-  community_impact:      'Community Impact',
-  leadership_excellence: 'Leadership Excellence',
-  special_recognition:   'Special Recognition',
-}
-
-const AWARD_TYPES = [
-  'member_of_the_year',
-  'volunteer_of_the_year',
-  'mentor_of_the_year',
-  'rising_star',
-  'community_impact',
-  'leadership_excellence',
-  'special_recognition',
-] as const
+import { AWARD_TYPES, AWARD_TYPE_LABELS } from '@/lib/recognition'
 
 const CreateAwardSchema = z.object({
   person_id: z.string().uuid('Member is required'),

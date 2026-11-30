@@ -4,6 +4,7 @@ import Pagination from '@/components/ui/Pagination.astro'
 import { supabaseAdmin } from '@/lib/supabase'
 import { isAdmin } from '@/lib/rbac'
 import { displayName } from '@/lib/names'
+import { AWARD_TYPE_LABELS } from '@/lib/recognition'
 
 const user = Astro.locals.user
 if (!user) return Astro.redirect('/login')
@@ -73,15 +74,6 @@ const { data: rawGrantors } = awardedByIds.length > 0
   : { data: [] }
 const grantorMap = new Map(((rawGrantors ?? []) as { id: string; full_name: string; preferred_name: string | null; first_name: string | null }[]).map(p => [p.id, displayName(p)]))
 
-const AWARD_LABELS: Record<string, string> = {
-  member_of_the_year: 'Member of the Year',
-  volunteer_of_the_year: 'Volunteer of the Year',
-  mentor_of_the_year: 'Mentor of the Year',
-  rising_star: 'Rising Star',
-  community_impact: 'Community Impact',
-  leadership_excellence: 'Leadership Excellence',
-  special_recognition: 'Special Recognition',
-}
 ---
 
 <DashboardLayout title="Awards">
@@ -169,7 +161,7 @@ const AWARD_LABELS: Record<string, string> = {
                       <div class="flex items-center gap-2.5">
                         <span class="text-xl">🏆</span>
                         <div>
-                          <p class="font-body text-sm font-semibold text-brand-gold mb-0.5">{AWARD_LABELS[award.type] ?? award.type}</p>
+                          <p class="font-body text-sm font-semibold text-brand-gold mb-0.5">{AWARD_TYPE_LABELS[award.type as keyof typeof AWARD_TYPE_LABELS] ?? award.type}</p>
                           {award.citation && <p class="font-body text-xs text-neutral-500 m-0">{award.citation}</p>}
                         </div>
                       </div>
@@ -190,10 +182,16 @@ const AWARD_LABELS: Record<string, string> = {
                     </td>
                     {admin && (
                       <td class="px-4 py-3.5 text-right">
-                        <button @click={`openModal('${award.id}')`}
-                          class="px-2.5 py-1 bg-neutral-100 border border-neutral-200 rounded-md font-body text-xs text-neutral-600 cursor-pointer">
-                          Delete
-                        </button>
+                        <div class="flex justify-end gap-1.5">
+                          <a href={`/admin/awards/${award.id}/edit`}
+                            class="px-2.5 py-1 bg-white border border-neutral-200 rounded-md font-body text-xs text-brand-navy no-underline">
+                            Edit
+                          </a>
+                          <button @click={`openModal('${award.id}')`}
+                            class="px-2.5 py-1 bg-neutral-100 border border-neutral-200 rounded-md font-body text-xs text-neutral-600 cursor-pointer">
+                            Delete
+                          </button>
+                        </div>
                       </td>
                     )}
                   </tr>

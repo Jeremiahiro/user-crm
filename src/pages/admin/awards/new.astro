@@ -4,6 +4,7 @@ import Breadcrumb from '@/components/ui/Breadcrumb.astro'
 import MemberSearch from '@/components/ui/MemberSearch.astro'
 import { supabaseAdmin } from '@/lib/supabase'
 import { isAdmin } from '@/lib/rbac'
+import { AWARD_TYPE_LABELS } from '@/lib/recognition'
 
 if (!Astro.locals.user) return Astro.redirect('/login')
 if (!isAdmin(Astro.locals.user)) return Astro.redirect('/admin/awards')
@@ -11,15 +12,6 @@ if (!isAdmin(Astro.locals.user)) return Astro.redirect('/admin/awards')
 const currentYear = new Date().getFullYear()
 const years = Array.from({ length: 10 }, (_, i) => currentYear - i)
 
-const AWARD_TYPE_LABELS: Record<string, string> = {
-  member_of_the_year:    'Member of the Year',
-  volunteer_of_the_year: 'Volunteer of the Year',
-  mentor_of_the_year:    'Mentor of the Year',
-  rising_star:           'Rising Star',
-  community_impact:      'Community Impact',
-  leadership_excellence: 'Leadership Excellence',
-  special_recognition:   'Special Recognition',
-}
 const AWARD_TYPE_ENTRIES = Object.entries(AWARD_TYPE_LABELS)
 
 const personId = Astro.url.searchParams.get('person_id') ?? ''

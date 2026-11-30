@@ -28,7 +28,8 @@ async function canAssign(user: any, scope: string, teamId?: string | null): Prom
 }
 
 export const POST: APIRoute = async ({ params, request, locals }) => {
-  if (!locals.user) return json({ error: 'Unauthorised' }, 401)
+  const user = locals.user
+  if (!user) return json({ error: 'Unauthorised' }, 401)
 
   const trainingId = params.id ?? ''
   const { data: training } = await supabaseAdmin.from('trainings').select('id, title, requires_document').eq('id', trainingId).single()
@@ -41,11 +42,11 @@ export const POST: APIRoute = async ({ params, request, locals }) => {
   if (!parsed.success) return json({ error: 'Validation failed', issues: parsed.error.flatten() }, 422)
 
   const teamId = 'team_id' in parsed.data ? parsed.data.team_id : null
-  if (!(await canAssign(locals.user, parsed.data.scope, teamId))) return json({ error: 'Forbidden' }, 403)
+  if (!(await canAssign(user, parsed.data.scope, teamId))) return json({ error: 'Forbidden' }, 403)
 
   // For person scope: team leads must verify the person is on their team
-  if (parsed.data.scope === 'person' && !isAdmin(locals.user)) {
-    const leadIds = await getTeamLeadIds(locals.user.person_id)
+  if (parsed.data.scope === 'person' && !isAdmin(user)) {
+    const leadIds = await getTeamLeadIds(user.person_id)
     const { data: membership } = await supabaseAdmin
       .from('person_teams').select('team_id')
       .eq('person_id', (parsed.data as any).person_id)
@@ -58,7 +59,7 @@ export const POST: APIRoute = async ({ params, request, locals }) => {
     training_id: trainingId,
     scope: parsed.data.scope,
     deadline: parsed.data.deadline ?? null,
-    assigned_by: locals.user.person_id,
+    assigned_by: user.person_id,
   }
   if ('team_id' in parsed.data) row.team_id = parsed.data.team_id
   if ('person_id' in parsed.data) row.person_id = (parsed.data as any).person_id
@@ -77,7 +78,7 @@ export const POST: APIRoute = async ({ params, request, locals }) => {
   } else {
     recipientIds = [(parsed.data as any).person_id]
   }
-  recipientIds = recipientIds.filter(id => id !== locals.user.person_id)
+  recipientIds = recipientIds.filter(id => id !== user.person_id)
 
   if (recipientIds.length > 0) {
     const deadline = parsed.data.deadline ? ` (due ${parsed.data.deadline})` : ''

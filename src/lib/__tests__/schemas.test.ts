@@ -6,6 +6,7 @@
 import { describe, it, expect } from 'vitest'
 import { z } from 'zod'
 import { CreateMemberSchema, PERSON_STATUSES } from '../people'
+import { UpdateAwardSchema, UpdatePraiseSchema } from '../recognition'
 
 // Award, praise, mentee, and CMP year schemas below are mirrored from the
 // API routes. The member schema is the one the routes import.
@@ -249,6 +250,119 @@ describe('CreateMenteeSchema', () => {
 })
 
 // ─── CreateCmpYearSchema ──────────────────────────────────────────────────────
+
+describe('UpdateAwardSchema', () => {
+  const validId = 'f47ac10b-58cc-4372-a567-0e02b2c3d479'
+
+  it('accepts a complete award update and blanks the citation', () => {
+    const result = UpdateAwardSchema.safeParse({
+      person_id: validId,
+      type: 'rising_star',
+      year: 2024,
+      citation: '   ',
+    })
+    expect(result.success).toBe(true)
+    if (result.success) expect(result.data.citation).toBeNull()
+  })
+
+  it('keeps a trimmed citation', () => {
+    const result = UpdateAwardSchema.safeParse({
+      person_id: validId,
+      type: 'member_of_the_year',
+      year: 2025,
+      citation: '  Led the mentoring programme  ',
+    })
+    expect(result.success).toBe(true)
+    if (result.success) expect(result.data.citation).toBe('Led the mentoring programme')
+  })
+
+  it('rejects a missing citation field', () => {
+    const result = UpdateAwardSchema.safeParse({
+      person_id: validId,
+      type: 'rising_star',
+      year: 2024,
+    })
+    expect(result.success).toBe(false)
+  })
+
+  it('rejects an unknown award type', () => {
+    const result = UpdateAwardSchema.safeParse({
+      person_id: validId,
+      type: 'best_dressed',
+      year: 2024,
+      citation: null,
+    })
+    expect(result.success).toBe(false)
+  })
+
+  it('rejects a year outside 2000–2100', () => {
+    expect(UpdateAwardSchema.safeParse({
+      person_id: validId, type: 'rising_star', year: 1999, citation: null,
+    }).success).toBe(false)
+    expect(UpdateAwardSchema.safeParse({
+      person_id: validId, type: 'rising_star', year: 2101, citation: null,
+    }).success).toBe(false)
+  })
+
+  it('rejects a string year and a non-UUID recipient', () => {
+    expect(UpdateAwardSchema.safeParse({
+      person_id: validId, type: 'rising_star', year: '2024', citation: null,
+    }).success).toBe(false)
+    expect(UpdateAwardSchema.safeParse({
+      person_id: 'not-a-uuid', type: 'rising_star', year: 2024, citation: null,
+    }).success).toBe(false)
+  })
+})
+
+describe('UpdatePraiseSchema', () => {
+  const validId = 'f47ac10b-58cc-4372-a567-0e02b2c3d479'
+
+  it('accepts a message update and trims it', () => {
+    const result = UpdatePraiseSchema.safeParse({
+      recipient_id: validId,
+      message: '  Great work on the event!  ',
+    })
+    expect(result.success).toBe(true)
+    if (result.success) {
+      expect(result.data.message).toBe('Great work on the event!')
+      expect(result.data.visibility).toBeUndefined()
+    }
+  })
+
+  it('accepts public and admin_only visibility', () => {
+    for (const visibility of ['public', 'admin_only'] as const) {
+      const result = UpdatePraiseSchema.safeParse({
+        recipient_id: validId,
+        message: 'Well done',
+        visibility,
+      })
+      expect(result.success).toBe(true)
+      if (result.success) expect(result.data.visibility).toBe(visibility)
+    }
+  })
+
+  it('rejects an empty or whitespace message', () => {
+    expect(UpdatePraiseSchema.safeParse({ recipient_id: validId, message: '' }).success).toBe(false)
+    expect(UpdatePraiseSchema.safeParse({ recipient_id: validId, message: '   ' }).success).toBe(false)
+  })
+
+  it('rejects a message over 1000 characters', () => {
+    const result = UpdatePraiseSchema.safeParse({
+      recipient_id: validId,
+      message: 'x'.repeat(1001),
+    })
+    expect(result.success).toBe(false)
+  })
+
+  it('rejects an invalid visibility and a non-UUID recipient', () => {
+    expect(UpdatePraiseSchema.safeParse({
+      recipient_id: validId, message: 'Good job.', visibility: 'private',
+    }).success).toBe(false)
+    expect(UpdatePraiseSchema.safeParse({
+      recipient_id: 'member-1', message: 'Good job.',
+    }).success).toBe(false)
+  })
+})
 
 describe('CreateCmpYearSchema', () => {
   it('accepts a valid CMP year', () => {
