@@ -1,15 +1,9 @@
 import type { APIRoute } from 'astro'
-import { z } from 'zod'
 import { supabaseAdmin } from '@/lib/supabase'
 import { isAdmin } from '@/lib/rbac'
 import { createNotification } from '@/lib/notify'
 import { writeAuditLog } from '@/lib/audit'
-
-const Schema = z.object({
-  action: z.enum(['approve', 'reject']),
-})
-
-const MONTH_NAMES = ['January','February','March','April','May','June','July','August','September','October','November','December']
+import { DuesReviewSchema, duesMonthName, duesRejectionNotice, duesReviewDecision } from '@/lib/dues'
 
 export const POST: APIRoute = async ({ params, request, locals }) => {
   const user = locals.user
@@ -33,9 +27,13 @@ export const POST: APIRoute = async ({ params, request, locals }) => {
     })
   }
 
-  const parsed = Schema.safeParse(body)
+  const parsed = DuesReviewSchema.safeParse(body)
   if (!parsed.success) {
-    return new Response(JSON.stringify({ error: 'action must be "approve" or "reject"' }), {
+    const flat = parsed.error.flatten()
+    const message = flat.fieldErrors.reason?.[0]
+      ?? flat.fieldErrors.action?.[0]
+      ?? 'action must be "approve" or "reject"'
+    return new Response(JSON.stringify({ error: message, issues: flat }), {
       status: 422, headers: { 'Content-Type': 'application/json' },
     })
   }
@@ -56,14 +54,17 @@ export const POST: APIRoute = async ({ params, request, locals }) => {
   type Submission = { id: string; person_id: string; year: number; month: number; status: string }
   const sub = submission as Submission
 
-  if (sub.status !== 'pending') {
-    return new Response(JSON.stringify({ error: 'Submission is no longer pending.' }), {
-      status: 409, headers: { 'Content-Type': 'application/json' },
+  const decision = duesReviewDecision({ actorIsAdmin: isAdmin(user), status: sub.status })
+  if (!decision.ok) {
+    return new Response(JSON.stringify({ error: decision.error }), {
+      status: decision.status, headers: { 'Content-Type': 'application/json' },
     })
   }
 
-  const { action } = parsed.data
-  const monthName = MONTH_NAMES[(sub.month - 1)]
+  const { action, reason } = parsed.data
+  const monthName = duesMonthName(sub.month)
+  const nextStatus = action === 'approve' ? 'approved' : 'rejected'
+  const rejectionReason = action === 'reject' ? reason : null
 
   if (action === 'approve') {
     // Insert confirmed dues row
@@ -83,8 +84,36 @@ export const POST: APIRoute = async ({ params, request, locals }) => {
         status: 500, headers: { 'Content-Type': 'application/json' },
       })
     }
+  }
 
-    // Notify member
+  // Update submission status before telling the member, so a failed write
+  // does not send a notice for a change that did not stick.
+  const { data: updated, error: updateError } = await supabaseAdmin
+    .from('dues_submissions')
+    .update({
+      status: nextStatus,
+      reviewed_by: user.person_id,
+      reviewed_at: new Date().toISOString(),
+      rejection_reason: rejectionReason,
+    })
+    .eq('id', sub.id)
+    .eq('status', 'pending')
+    .select('id')
+
+  if (updateError) {
+    console.error('[dues review] update error:', updateError)
+    return new Response(JSON.stringify({ error: 'Failed to update the submission.' }), {
+      status: 500, headers: { 'Content-Type': 'application/json' },
+    })
+  }
+
+  if (!updated || updated.length === 0) {
+    return new Response(JSON.stringify({ error: 'Submission is no longer pending.' }), {
+      status: 409, headers: { 'Content-Type': 'application/json' },
+    })
+  }
+
+  if (action === 'approve') {
     await createNotification({
       recipientId: sub.person_id,
       type: 'dues_approved',
@@ -93,28 +122,13 @@ export const POST: APIRoute = async ({ params, request, locals }) => {
       link: '/dues',
     })
   } else {
-    // Notify member of rejection
     await createNotification({
       recipientId: sub.person_id,
       type: 'dues_rejected',
       title: `❌ ${monthName} ${sub.year} dues not approved`,
-      body: 'Your dues submission was not approved. Please contact an admin if you believe this is an error.',
+      body: duesRejectionNotice(reason),
       link: '/dues',
     })
-  }
-
-  // Update submission status
-  const { error: updateError } = await supabaseAdmin
-    .from('dues_submissions')
-    .update({
-      status: action === 'approve' ? 'approved' : 'rejected',
-      reviewed_by: user.person_id,
-      reviewed_at: new Date().toISOString(),
-    })
-    .eq('id', sub.id)
-
-  if (updateError) {
-    console.error('[dues review] update error:', updateError)
   }
 
   await writeAuditLog({
@@ -122,7 +136,8 @@ export const POST: APIRoute = async ({ params, request, locals }) => {
     action: 'update',
     targetTable: 'dues_submissions',
     targetId: sub.id,
-    afterValue: { status: action === 'approve' ? 'approved' : 'rejected' },
+    beforeValue: { status: 'pending' },
+    afterValue: { status: nextStatus, rejection_reason: rejectionReason },
   })
 
   return new Response(JSON.stringify({ ok: true, action }), {

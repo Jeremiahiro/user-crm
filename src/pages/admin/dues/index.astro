@@ -266,7 +266,7 @@ const initialStateJSON = JSON.stringify(initialStateObj)
       <div class="bg-[#fffbeb] border border-[#fcd34d] rounded-lg px-5 py-3 mb-4 flex items-center gap-2.5">
         <span class="text-base">⏳</span>
         <p class="font-body text-sm font-semibold text-[#92400e] m-0">
-          {totalPending} pending submission{totalPending !== 1 ? 's' : ''} — cells with an amber dot are awaiting approval. Check the box to approve, or leave unchecked to keep pending.
+          {totalPending} pending submission{totalPending !== 1 ? 's' : ''} — cells with an amber dot are awaiting approval. Check the box to approve, or use Reject to mark the month not approved.
         </p>
       </div>
     )}
@@ -342,7 +342,7 @@ const initialStateJSON = JSON.stringify(initialStateObj)
                       {member.full_name}
                     </a>
                   </td>
-                  {months.map((_, i) => {
+                  {months.map((monthLabel, i) => {
                     const month = i + 1
                     const isPaid = paidMonths.has(month)
                     const pendingSub = submissionMap.get(`${member.id}-${month}`)
@@ -355,25 +355,40 @@ const initialStateJSON = JSON.stringify(initialStateObj)
 
                     return (
                       <td class="py-2 px-0 text-center align-middle">
-                        <div class="cell-wrap">
-                          <input
-                            type="checkbox"
-                            class="dues-cb"
-                            data-person-id={member.id}
-                            data-month={month}
-                            data-initial={isPaid ? '1' : '0'}
-                            data-submission-id={pendingSub?.id ?? ''}
-                            checked={isPaid}
-                            disabled={notApplicable || isFuture}
-                            title={
-                              notApplicable ? 'Before join date'
-                              : isFuture ? 'Future month'
-                              : isPending ? `Pending submission — check to approve`
-                              : isPaid ? 'Paid — uncheck to remove'
-                              : 'Unpaid — check to mark as paid'
-                            }
-                          />
-                          {isPending && <div class="pending-dot"></div>}
+                        <div class="inline-flex flex-col items-center gap-0.5">
+                          <div class="cell-wrap">
+                            <input
+                              type="checkbox"
+                              class="dues-cb"
+                              data-person-id={member.id}
+                              data-month={month}
+                              data-initial={isPaid ? '1' : '0'}
+                              data-submission-id={pendingSub?.id ?? ''}
+                              checked={isPaid}
+                              disabled={notApplicable || isFuture}
+                              title={
+                                notApplicable ? 'Before join date'
+                                : isFuture ? 'Future month'
+                                : isPending ? `Pending submission — check to approve`
+                                : isPaid ? 'Paid — uncheck to remove'
+                                : 'Unpaid — check to mark as paid'
+                              }
+                            />
+                            {isPending && <div class="pending-dot"></div>}
+                          </div>
+                          {isPending && pendingSub && (
+                            <button
+                              type="button"
+                              class="dues-reject-btn font-body text-[10px] font-semibold text-danger-700 bg-transparent border-none cursor-pointer underline p-0 leading-none"
+                              data-submission-id={pendingSub.id}
+                              data-person-id={member.id}
+                              data-month={month}
+                              data-label={`${member.full_name} · ${monthLabel} ${year}`}
+                              aria-label={`Reject ${monthLabel} ${year} dues for ${member.full_name}`}
+                            >
+                              Reject
+                            </button>
+                          )}
                         </div>
                       </td>
                     )
@@ -410,6 +425,31 @@ const initialStateJSON = JSON.stringify(initialStateObj)
         class="py-2 px-6 bg-white text-brand-navy border-none rounded-md font-body text-sm font-bold cursor-pointer">
         Save changes
       </button>
+    </div>
+  </div>
+
+  <!-- Reject a pending submission -->
+  <div id="reject-modal" role="dialog" aria-modal="true" aria-labelledby="reject-title" class="fixed inset-0 z-[9999] bg-black/45" style="display: none;">
+    <div class="flex items-center justify-center w-full h-full p-4">
+      <div class="bg-white rounded-lg py-7 px-8 max-w-105 w-full shadow-[0_24px_64px_rgba(0,0,0,0.2)]">
+        <h3 id="reject-title" class="font-heading text-lg font-bold text-brand-navy mb-2.5">Reject dues submission</h3>
+        <p id="reject-body" class="font-body text-sm text-neutral-600 mb-4"></p>
+        <label for="reject-reason" class="font-body text-[13px] font-medium text-neutral-700 block mb-1.5">Reason (optional)</label>
+        <textarea id="reject-reason" maxlength="500" rows="3"
+          class="w-full px-3 py-2.5 border border-neutral-300 rounded-md font-body text-sm text-neutral-800 resize-y box-border"
+          placeholder="Shown to the member on My Dues"></textarea>
+        <p class="font-body text-[11px] text-neutral-400 mt-1.5 mb-0">The member can submit this month again afterwards.</p>
+        <div class="flex gap-2.5 justify-end mt-5">
+          <button id="reject-cancel" type="button"
+            class="py-2.25 px-5 bg-white text-neutral-700 border border-neutral-300 rounded-md font-body text-sm font-medium cursor-pointer">
+            Cancel
+          </button>
+          <button id="reject-confirm" type="button"
+            class="py-2.25 px-5 bg-danger-600 text-white border-none rounded-md font-body text-sm font-semibold cursor-pointer">
+            Reject
+          </button>
+        </div>
+      </div>
     </div>
   </div>
 
@@ -546,6 +586,81 @@ const initialStateJSON = JSON.stringify(initialStateObj)
 
       btnSave && btnSave.addEventListener('click', save)
       btnDiscard && btnDiscard.addEventListener('click', discard)
+
+      // ── Reject a pending submission ────────────────────────────────────────
+      var rejectModal = document.getElementById('reject-modal')
+      var rejectBody = document.getElementById('reject-body')
+      var rejectReason = document.getElementById('reject-reason')
+      var rejectCancel = document.getElementById('reject-cancel')
+      var rejectConfirm = document.getElementById('reject-confirm')
+      var pendingReject = null
+
+      function closeReject() {
+        pendingReject = null
+        if (rejectModal) rejectModal.style.display = 'none'
+        if (rejectReason) rejectReason.value = ''
+      }
+
+      document.querySelectorAll('.dues-reject-btn').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          pendingReject = {
+            id: btn.dataset.submissionId,
+            personId: btn.dataset.personId,
+            month: btn.dataset.month,
+            label: btn.dataset.label || 'this submission',
+            button: btn,
+          }
+          if (rejectBody) rejectBody.textContent = 'Mark ' + pendingReject.label + ' as not approved?'
+          if (rejectReason) rejectReason.value = ''
+          if (rejectModal) rejectModal.style.display = 'block'
+          if (rejectReason) rejectReason.focus()
+        })
+      })
+
+      rejectCancel && rejectCancel.addEventListener('click', closeReject)
+      rejectModal && rejectModal.addEventListener('click', function (event) {
+        if (event.target === rejectModal) closeReject()
+      })
+
+      rejectConfirm && rejectConfirm.addEventListener('click', async function () {
+        if (!pendingReject) return
+        var target = pendingReject
+        var reason = rejectReason ? rejectReason.value.trim() : ''
+        rejectConfirm.disabled = true
+        rejectConfirm.textContent = 'Rejecting…'
+        try {
+          var res = await fetch('/api/dues/' + target.id + '/review', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ action: 'reject', reason: reason || null }),
+          })
+          var data = await res.json()
+          if (!res.ok) {
+            showToast(data.error || 'Could not reject the submission', false)
+            return
+          }
+          var key = target.personId + '-' + target.month
+          changes.delete(key)
+          document.querySelectorAll('.dues-cb[data-person-id="' + target.personId + '"][data-month="' + target.month + '"]').forEach(function (cb) {
+            cb.checked = false
+            cb.dataset.initial = '0'
+            cb.dataset.submissionId = ''
+            cb.classList.remove('is-dirty')
+            cb.title = 'Unpaid — check to mark as paid'
+          })
+          var cell = target.button.closest('td')
+          var dot = cell && cell.querySelector('.pending-dot')
+          if (dot) dot.remove()
+          target.button.remove()
+          updateBar()
+          closeReject()
+          showToast('Submission marked not approved', true)
+        } catch (err) {
+          showToast('Network error — rejection not saved', false)
+        }
+        rejectConfirm.disabled = false
+        rejectConfirm.textContent = 'Reject'
+      })
 
       // Warn before navigating away with unsaved changes
       window.addEventListener('beforeunload', function (e) {

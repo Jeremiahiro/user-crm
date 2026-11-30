@@ -40,12 +40,18 @@ const { data: duesData } = await supabaseAdmin
 // Fetch submissions
 const { data: submissionsData } = await supabaseAdmin
   .from('dues_submissions')
-  .select('id, year, month, status')
+  .select('id, year, month, status, rejection_reason')
   .eq('person_id', pid)
   .in('year', years)
 
 type DueRow = { year: number; month: number }
-type SubmissionRow = { id: string; year: number; month: number; status: string }
+type SubmissionRow = {
+  id: string
+  year: number
+  month: number
+  status: string
+  rejection_reason: string | null
+}
 
 // Build lookup maps: `${year}-${month}` → status
 const paidSet = new Set(((duesData ?? []) as DueRow[]).map(d => `${d.year}-${d.month}`))
@@ -95,11 +101,13 @@ function pendingCount(y: number): number {
           <div class="month-grid py-4 px-5">
             {MONTHS.map((monthLabel, i) => {
               const month = i + 1
+              const monthFull = MONTHS_FULL[i] ?? monthLabel
               const key = `${y}-${month}`
               const isPaid = paidSet.has(key)
               const submission = submissionMap.get(key)
               const isPending = submission?.status === 'pending'
               const isRejected = submission?.status === 'rejected'
+              const rejectionReason = isRejected ? (submission?.rejection_reason ?? '') : ''
               const isNA = joinedThisYear && month < joinMonth
               // Don't allow submitting future months
               const isFuture = y === currentYear && month > currentMonth
@@ -125,6 +133,42 @@ function pendingCount(y: number): number {
               }
 
               const interactive = !isNA && !isPaid && !isPending && !isFuture
+              const cellStyle = `border: 1px solid ${border}; background: ${bg}; cursor: ${cursor};`
+              const monthTitle = isRejected
+                ? (rejectionReason
+                  ? `Not approved: ${rejectionReason}. Click to submit again.`
+                  : `Not approved. Click to submit ${monthFull} ${y} again.`)
+                : (interactive ? `Submit ${monthFull} ${y} dues` : undefined)
+              const label = (
+                <>
+                  <p class="font-body text-xs font-bold mb-1 uppercase tracking-wider" style={`color: ${textColor};`}>{monthLabel}</p>
+                  <p class="font-body text-[10px] m-0 min-h-3.5 leading-[1.2]" style={`color: ${textColor};`}>
+                    {isNA ? '—' : statusLabel}
+                  </p>
+                  {rejectionReason && (
+                    <p class="font-body text-[10px] m-0 mt-0.5 leading-[1.2] truncate" style={`color: ${textColor};`} title={rejectionReason}>
+                      {rejectionReason}
+                    </p>
+                  )}
+                </>
+              )
+
+              if (isPending) {
+                return (
+                  <div class="w-full rounded-md pt-2.5 px-1 pb-2 text-center" style={cellStyle}>
+                    {label}
+                    <button
+                      type="button"
+                      class="dues-withdraw-btn mt-1 font-body text-[10px] font-semibold text-danger-700 bg-transparent border-none cursor-pointer underline p-0"
+                      data-year={y}
+                      data-month={month}
+                      aria-label={`Withdraw ${monthFull} ${y} dues submission`}
+                    >
+                      Withdraw
+                    </button>
+                  </div>
+                )
+              }
 
               return (
                 <button
@@ -134,12 +178,9 @@ function pendingCount(y: number): number {
                   data-submission-id={submission?.id ?? ''}
                   data-rejected={isRejected ? 'true' : 'false'}
                   disabled={!interactive}
-                  title={interactive ? `Submit ${MONTHS_FULL[i]} ${y} dues` : undefined}
-                  style={`border: 1px solid ${border}; background: ${bg}; cursor: ${cursor};`}>
-                  <p class="font-body text-xs font-bold mb-1 uppercase tracking-wider" style={`color: ${textColor};`}>{monthLabel}</p>
-                  <p class="font-body text-[10px] m-0 min-h-3.5 leading-[1.2]" style={`color: ${textColor};`}>
-                    {isNA ? '—' : statusLabel}
-                  </p>
+                  title={monthTitle}
+                  style={cellStyle}>
+                  {label}
                 </button>
               )
             })}
@@ -148,7 +189,7 @@ function pendingCount(y: number): number {
           <!-- Legend row -->
           <div class="flex gap-4 flex-wrap px-5 pb-3.5">
             <span class="font-body text-[11px] text-neutral-400">
-              Click an unpaid month to submit for approval
+              Click an unpaid month to submit for approval. A month marked not approved can be submitted again. Withdraw a pending month to cancel it.
             </span>
           </div>
         </div>
@@ -171,6 +212,34 @@ function pendingCount(y: number): number {
         toast.style.display = 'block'
         setTimeout(function() { toast.style.display = 'none' }, 3500)
       }
+
+      document.querySelectorAll('.dues-withdraw-btn').forEach(function (btn) {
+        btn.addEventListener('click', async function () {
+          var year = parseInt(btn.dataset.year, 10)
+          var month = parseInt(btn.dataset.month, 10)
+          if (!confirm('Withdraw this pending submission? You can submit the month again afterwards.')) return
+
+          btn.disabled = true
+          try {
+            var res = await fetch('/api/dues/submit', {
+              method: 'DELETE',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ year: year, month: month })
+            })
+            var data = await res.json()
+            if (res.ok) {
+              showToast('Submission withdrawn', true)
+              setTimeout(function () { window.location.reload() }, 800)
+            } else {
+              showToast(data.error || 'Failed to withdraw', false)
+              btn.disabled = false
+            }
+          } catch (e) {
+            showToast('Network error', false)
+            btn.disabled = false
+          }
+        })
+      })
 
       document.querySelectorAll('.dues-month-btn').forEach(function(btn) {
         btn.addEventListener('click', async function() {

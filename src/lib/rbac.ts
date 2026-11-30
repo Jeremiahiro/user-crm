@@ -1,6 +1,6 @@
 import { supabaseAdmin } from './supabase'
 
-export { ADMIN_ROLES, canManageCmp, isAdmin, isMentor } from './access'
+export { ADMIN_ROLES, canManageCmp, canOpenAdminOnlyPage, canSeeNavHref, isAdmin, isMentor, isSuperAdmin } from './access'
 
 export async function getTeamLeadIds(personId: string): Promise<Set<string>> {
   const { data } = await supabaseAdmin

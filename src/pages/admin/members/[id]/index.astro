@@ -6,7 +6,7 @@ import EmptyState from '@/components/ui/EmptyState.astro'
 import NotesFeed from '@/components/ui/NotesFeed.astro'
 import { supabaseAdmin } from '@/lib/supabase'
 import { createHash } from 'node:crypto'
-import { isAdmin, getTeamMemberIds } from '@/lib/rbac'
+import { canOpenAdminOnlyPage, isAdmin, getTeamMemberIds } from '@/lib/rbac'
 import { displayName } from '@/lib/names'
 import { isChapterMember, requiresDbs } from '@/lib/people'
 import { statusVariant, snakeToTitle as titleCase } from '@/lib/utils'
@@ -949,10 +949,12 @@ const hasApplicationData = !!(
       <div>
         <div class="flex items-center justify-between mb-5 flex-wrap gap-y-2">
           <h2 class="font-heading text-base font-bold text-brand-navy m-0">Documents</h2>
-          <a href={`/admin/documents/upload?person_id=${id}`}
-            class="py-2 px-4 bg-brand-navy text-white rounded-md font-body text-[13px] font-semibold no-underline">
-            + Upload document
-          </a>
+          {canOpenAdminOnlyPage(viewer) && (
+            <a href={`/admin/documents/upload?person_id=${id}`}
+              class="py-2 px-4 bg-brand-navy text-white rounded-md font-body text-[13px] font-semibold no-underline">
+              + Upload document
+            </a>
+          )}
         </div>
         {memberDocs.length === 0 ? (
           <div class="bg-white border border-neutral-200 rounded-lg p-12 text-center">

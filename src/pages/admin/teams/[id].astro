@@ -4,13 +4,14 @@ import Breadcrumb from '@/components/ui/Breadcrumb.astro'
 import Badge from '@/components/ui/Badge.astro'
 import EmptyState from '@/components/ui/EmptyState.astro'
 import { supabaseAdmin } from '@/lib/supabase'
-import { isAdmin } from '@/lib/rbac'
+import { canOpenAdminOnlyPage, isAdmin } from '@/lib/rbac'
 import { displayName } from '@/lib/names'
 import { statusVariant, snakeToTitle } from '@/lib/utils'
 
 if (!Astro.locals.user) return Astro.redirect('/login')
 
 const admin = isAdmin(Astro.locals.user)
+const canEmailMembers = canOpenAdminOnlyPage(Astro.locals.user)
 const currentPersonId = Astro.locals.user.person_id ?? null
 const { id } = Astro.params
 
@@ -336,10 +337,12 @@ if (!admin && !isMember && currentPersonId) {
                              class="py-1 px-2.5 bg-transparent text-warning-600 border border-warning-400 rounded-md font-body text-xs font-medium no-underline whitespace-nowrap">
                             Praise
                           </a>
-                          <a href={`/admin/email/compose?person_id=${m.people.id}`}
-                             class="py-1 px-2.5 bg-transparent text-neutral-700 border border-neutral-300 rounded-md font-body text-xs font-medium no-underline whitespace-nowrap">
-                            Email
-                          </a>
+                          {canEmailMembers && (
+                            <a href={`/admin/email/compose?person_id=${m.people.id}`}
+                               class="py-1 px-2.5 bg-transparent text-neutral-700 border border-neutral-300 rounded-md font-body text-xs font-medium no-underline whitespace-nowrap">
+                              Email
+                            </a>
+                          )}
                           {admin && (
                             <button
                               @click="toggleLead($el.dataset.personId, $el.dataset.personName, true)"

@@ -102,6 +102,34 @@ export const ImportMemberRowSchema = z.object({
   notes: z.string().optional().nullable(),
 })
 
+/**
+ * Columns a member may change on their own profile.
+ * PUT /api/members/:id drops every other key for a non-admin editing themselves.
+ * Email, date of birth, photo, status, types, join date, and notes stay with an admin.
+ */
+export const SELF_UPDATE_FIELDS = [
+  'first_name',
+  'middle_name',
+  'last_name',
+  'preferred_name',
+  'phone',
+  'email_secondary',
+  'address',
+  'gender',
+] as const
+
+const SELF_UPDATE_FIELD_SET = new Set<string>(SELF_UPDATE_FIELDS)
+
+export function pickSelfUpdateFields<T extends Record<string, unknown>>(data: T): Partial<T> {
+  const picked: Partial<T> = {}
+  for (const key of Object.keys(data)) {
+    if (SELF_UPDATE_FIELD_SET.has(key)) {
+      picked[key as keyof T] = data[key as keyof T]
+    }
+  }
+  return picked
+}
+
 /** True when the person's membership types include chapter member. Only chapter members owe dues. */
 export function isChapterMember(personTypes: readonly string[] | null | undefined): boolean {
   return personTypes?.includes('member') ?? false
